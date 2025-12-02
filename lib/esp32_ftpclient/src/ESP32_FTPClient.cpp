@@ -261,15 +261,13 @@ void ESP32_FTPClient::ContentList(const char * dir, String * list) {
   GetFTPAnswer(_resp);
 
   // Convert char array to string to manipulate and find response size
-  // each server reports it differently, TODO = FEAT
-  //String resp_string = _resp;
-  //resp_string.substring(resp_string.lastIndexOf('matches')-9);
-  //FTPdbgn(resp_string);
-  
+  // Each server reports it differently - use GetServerFeatures() to query
+  // server capabilities via the FEAT command
+
   unsigned long _m = millis();
   while( !dclient.available() && millis() < _m + timeout) delay(1);
 
-  while(dclient.available()) 
+  while(dclient.available())
   {
     if( _b < 128 )
     {
@@ -284,7 +282,7 @@ void ESP32_FTPClient::ContentList(const char * dir, String * list) {
 void ESP32_FTPClient::ContentListWithListCommand(const char * dir, String * list) {
   char _resp[ sizeof(outBuf) ];
   uint16_t _b = 0;
-  
+
   FTPdbgn("Send LIST");
   if(!isConnected()) return;
   client.print(F("LIST"));
@@ -292,10 +290,8 @@ void ESP32_FTPClient::ContentListWithListCommand(const char * dir, String * list
   GetFTPAnswer(_resp);
 
   // Convert char array to string to manipulate and find response size
-  // each server reports it differently, TODO = FEAT
-  //String resp_string = _resp;
-  //resp_string.substring(resp_string.lastIndexOf('matches')-9);
-  //FTPdbgn(resp_string);
+  // Each server reports it differently - use GetServerFeatures() to query
+  // server capabilities via the FEAT command
   
   unsigned long _m = millis();
   while( !dclient.available() && millis() < _m + timeout) delay(1);
@@ -337,8 +333,8 @@ void ESP32_FTPClient::DownloadFile(const char * filename, unsigned char * buf, s
   if(!isConnected()) return;
   client.print(F("RETR "));
   client.println(F(filename));
-  
-  char _resp[ sizeof(outBuf) ];    
+
+  char _resp[ sizeof(outBuf) ];
   GetFTPAnswer(_resp);
 
   char _buf[2];
@@ -346,9 +342,9 @@ void ESP32_FTPClient::DownloadFile(const char * filename, unsigned char * buf, s
   unsigned long _m = millis();
   while( !dclient.available() && millis() < _m + timeout) delay(1);
 
-  while(dclient.available()) 
+  while(dclient.available())
   {
-    if( !printUART ) 
+    if( !printUART )
       dclient.readBytes(buf, length);
 
     else
@@ -360,4 +356,53 @@ void ESP32_FTPClient::DownloadFile(const char * filename, unsigned char * buf, s
       }
     }
   }
+}
+
+void ESP32_FTPClient::GetServerFeatures(String * features, uint16_t * featuresCount) {
+  FTPdbgn("Send FEAT");
+  if(!isConnected()) return;
+
+  client.println(F("FEAT"));
+
+  // Wait for response
+  unsigned long _m = millis();
+  while (!client.available() && millis() < _m + timeout) delay(1);
+
+  if(!client.available()) {
+    *featuresCount = 0;
+    return;
+  }
+
+  uint16_t _count = 0;
+  String response = "";
+
+  // Read all available data from server
+  while (client.available()) {
+    char c = client.read();
+    response += c;
+  }
+
+  FTPdbg("FEAT response: ");
+  FTPdbgn(response);
+
+  // Parse the FEAT response
+  // Format: 211-Features:\r\n FEAT1\r\n FEAT2\r\n...\r\n211 End\r\n
+  // Each feature line starts with a space
+  int startIdx = 0;
+  int endIdx = 0;
+
+  while ((endIdx = response.indexOf('\n', startIdx)) != -1 && _count < 32) {
+    String line = response.substring(startIdx, endIdx);
+    line.trim();
+
+    // Skip the initial "211-" line and final "211 " line
+    if (line.length() > 0 && !line.startsWith("211")) {
+      features[_count] = line;
+      _count++;
+    }
+
+    startIdx = endIdx + 1;
+  }
+
+  *featuresCount = _count;
 }
